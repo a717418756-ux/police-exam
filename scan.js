@@ -11,7 +11,7 @@
    ══════════════════════════════════════════════════════════════════════ */
 /* v163 檔案版本宣告：讓前端能查出「站上哪個檔案沒更新到」。
    改這個檔時一併把數字改成當版；config.js 的 FILE_VERS 必須同步（自我檢查會擋）。 */
-try { (window.SR_FV = window.SR_FV || {})['scan.js'] = 224; } catch (e) {}
+try { (window.SR_FV = window.SR_FV || {})['scan.js'] = 232; } catch (e) {}
 
 /* v115修：前端原送15檔/批，但 Code.gs（GAS後端）上限只取前10檔——
    使用GAS的人每批會默默遺失5檔（不成功也不算失敗，直接消失，總數對不上）。
@@ -413,12 +413,13 @@ function mlRender(j) {
   const box = document.getElementById('ml-box'); if (!box) return;
   if (j === undefined && ML_LOCAL) {
     box.innerHTML = '<div style="font-size:11px;color:var(--muted2)">讀取電腦版名單…</div>';
-    mlSync().then(x => { box.innerHTML = '<div style="font-size:10px;color:var(--muted2);margin-bottom:4px">💻 電腦版資料庫自動讀取</div>' + mlHTML(x); })
-      .catch(e => { box.innerHTML = `<div style="font-size:11px;color:var(--sell)">⚠️ 讀不到電腦版名單：${escI(e.message)}</div>`; });
+    mlSync().then(x => { box.innerHTML = '<div style="font-size:10px;color:var(--muted2);margin-bottom:4px">💻 電腦版資料庫自動讀取</div>' + mlHTML(x); pfRender(x); })
+      .catch(e => { box.innerHTML = `<div style="font-size:11px;color:var(--sell)">⚠️ 讀不到電腦版名單：${escI(e.message)}</div>`; pfRender(null); });
     return;
   }
   if (j === undefined) try { j = JSON.parse(localStorage.getItem(ML_KEY) || 'null'); } catch (e) { j = null; }
   box.innerHTML = mlHTML(j);
+  pfRender(j);
 }
 function mlImport(inp) {
   const f = inp.files && inp.files[0]; if (!f) return;
@@ -428,6 +429,65 @@ function mlImport(inp) {
     mlRender(j); })
     .catch(e => { document.getElementById('ml-box').innerHTML = `<div style="font-size:11px;color:var(--sell)">⚠️ 匯入失敗：${escI(e.message)}</div>`; })
     .finally(() => { inp.value = ''; });
+}
+/* v232 投組檢視（T-014）：使用者自己輸入持股（每行「代碼 股數 每股成本」，後兩項可省略），對照本月月度名單、算集中度、帶出避險訊號。
+   只顯示、不計分；不抓即時股價，占比用成本計算（沒填股數或成本的持股不算占比）。對照基準是名單的回測做法：20 檔等權（每檔 5%）、月初換股。 */
+const PF_KEY = 'sr_portfolio';
+function pfParse(text) {
+  const out = [], bad = [];
+  for (const raw of String(text || '').split(/\r?\n/)) {
+    const line = raw.replace(/[,，、\t]/g, ' ').trim(); if (!line) continue;
+    const [c, s, p] = line.split(/\s+/), code = String(c || '').toUpperCase(), sh = s == null ? null : +s, px = p == null ? null : +p;
+    if (!/^\d{4,6}[A-Z]?$/.test(code) || (sh != null && !(sh > 0)) || (px != null && !(px > 0))) { bad.push(raw.trim()); continue; }
+    const ex = out.find(x => x.code === code);   // 同一檔分批買：股數相加、成本加權
+    if (ex && ex.shares != null && sh != null && ex.px != null && px != null) { ex.px = (ex.px * ex.shares + px * sh) / (ex.shares + sh); ex.shares += sh; }
+    else if (ex) bad.push(raw.trim() + '（重複，且股數或成本沒填齊，無法合併）');
+    else out.push({ code, shares: sh, px });
+  }
+  return { list: out, bad };
+}
+function pfHTML(text, j, now = Date.now()) {
+  const { list, bad } = pfParse(text);
+  if (!list.length) return `<div style="font-size:11px;color:var(--muted2);line-height:1.6">${bad.length ? `⚠️ 看不懂的行：${bad.map(escI).join('、')}<br>` : ''}還沒有持股。每行輸入「代碼 股數 每股成本」，例如：2330 1000 580。</div>`;
+  const okL = j && Array.isArray(j.long) && Array.isArray(j.short), cur = new Date(now + 8 * 3600000).toISOString().slice(0, 7);
+  const amt = x => x.shares != null && x.px != null ? x.shares * x.px : null, tot = list.reduce((a, x) => a + (amt(x) || 0), 0), nAmt = list.filter(x => amt(x) != null).length;
+  const fmt = v => Math.round(v).toLocaleString('en-US'), pct = v => (v * 100).toFixed(1) + '%';
+  let inL = 0, inS = 0;
+  const rows = list.map(x => {
+    const iL = okL ? j.long.findIndex(y => y.code === x.code) : -1, iS = okL ? j.short.findIndex(y => y.code === x.code) : -1, a = amt(x);
+    if (iL >= 0) inL++; if (iS >= 0) inS++;
+    const st = !okL ? '—' : iL >= 0 ? `<span style="color:var(--buy)">做多名單第 ${iL + 1}</span>` : iS >= 0 ? `<span style="color:var(--sell)">放空名單第 ${iS + 1}</span>` : '<span style="color:var(--muted2)">不在名單</span>';
+    const nm = typeof twName === 'function' ? twName(x.code, '') : '';
+    return `<tr><td style="padding:3px 4px">${escI(x.code)} ${escI(nm)}</td><td style="padding:3px 4px;text-align:right">${x.shares != null ? fmt(x.shares) : '—'}</td><td style="padding:3px 4px;text-align:right">${a != null ? fmt(a) : '—'}</td><td style="padding:3px 4px;text-align:right">${a != null && tot > 0 ? pct(a / tot) : '—'}</td><td style="padding:3px 4px">${st}</td></tr>`;
+  }).join('');
+  const w = list.map(amt).filter(v => v != null).map(v => v / tot).sort((a, b) => b - a), sum = [];
+  if (nAmt && tot > 0) {
+    const eff = 1 / w.reduce((a, v) => a + v * v, 0);
+    sum.push(`成本合計 ${fmt(tot)} 元（${nAmt} 檔有股數與成本）｜最大一檔 ${pct(w[0])}、前三檔 ${pct(w.slice(0, 3).reduce((a, v) => a + v, 0))}｜等效檔數 ${eff.toFixed(1)}`);
+    sum.push(`<span style="color:var(--muted2)">對照：月度名單回測做法是 20 檔等權（每檔 5%，等效 20 檔）。等效檔數＝1／Σ(占比²)，越小代表越集中。</span>`);
+  }
+  if (nAmt < list.length) sum.push(`<span style="color:var(--muted2)">${list.length - nAmt} 檔沒填股數或成本，不算占比。</span>`);
+  if (okL) {
+    sum.push(`本月做多名單 ${inL} 檔、放空名單 ${inS} 檔、不在名單 ${list.length - inL - inS} 檔（共 ${list.length} 檔）。名單做法：月初第一個交易日開盤換股，不在做多名單的會換出。`);
+    if (j.use !== cur) sum.push(`<span style="color:var(--sell)">⚠️ 對照的是 ${escI(j.use)} 的名單，現在是 ${cur}，請先更新名單</span>`);
+    const h = j.hedge;
+    if (h && Array.isArray(h.items)) sum.push(h.on ? `<b style="color:var(--sell)">🛡️ 大盤避險訊號偏空</b>：只做多的人這個月放空等額大盤${tot > 0 ? `（以成本計約 ${fmt(tot)} 元）` : ''}；多空對沖不用再加。` : '<span style="color:var(--buy)">🛡️ 大盤避險訊號正常</span>：只做多也不需避險。');
+  } else sum.push('<span style="color:var(--muted2)">還沒有月度名單，先匯入才能對照名單與避險訊號。</span>');
+  if (bad.length) sum.push(`<span style="color:var(--sell)">⚠️ 看不懂的行（沒有算進去）：${bad.map(escI).join('、')}</span>`);
+  return `<table style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:6px"><tr style="color:var(--muted2);text-align:left"><th style="padding:3px 4px">股票</th><th style="padding:3px 4px;text-align:right">股數</th><th style="padding:3px 4px;text-align:right">成本</th><th style="padding:3px 4px;text-align:right">占比</th><th style="padding:3px 4px">名單</th></tr>${rows}</table>
+    <div style="font-size:11px;color:var(--muted);line-height:1.7">${sum.join('<br>')}<br><span style="font-size:10px;color:var(--muted2)">占比用成本算，不是市值（這裡不抓即時股價）。只顯示，不計分、不下單。持股只存在這支手機。</span></div>`;
+}
+function pfRender(j) {
+  const box = document.getElementById('pf-box'), ta = document.getElementById('pf-input'); if (!box || !ta) return;
+  let t = ''; try { t = localStorage.getItem(PF_KEY) || ''; } catch (e) {}
+  if (!ta.value.trim() && t) ta.value = t;
+  if (j === undefined) try { j = JSON.parse(localStorage.getItem(ML_KEY) || 'null'); } catch (e) { j = null; }
+  box.innerHTML = pfHTML(ta.value, j);
+}
+function pfSave() {
+  const ta = document.getElementById('pf-input'); if (!ta) return;
+  try { localStorage.setItem(PF_KEY, ta.value); } catch (e) {}
+  pfRender();
 }
 // 電腦版：讀資料庫算好的名單並存到本機（個股頁的名單提醒也讀這份）；開啟時先同步一次，失敗原因在名單區顯示
 /* v207 與匯入檔同一道格式檢查：原本自動讀取不驗格式，舊版／壞掉的名單直接存進本機，名單區與個股頁提醒一起壞；

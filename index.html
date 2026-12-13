@@ -381,6 +381,13 @@ try {
     <summary style="font-size:12px;font-weight:700;cursor:pointer">📅 月度多空名單</summary>
     <div id="ml-box" style="margin-top:6px"></div>
     <label style="display:inline-block;margin-top:6px;font-size:11px;padding:5px 10px;border-radius:6px;border:1px solid var(--accent);cursor:pointer">匯入 monthly_list_YYYY-MM.json<input type="file" accept=".json,application/json" onchange="mlImport(this)" style="display:none"></label>
+    <!-- v232 投組檢視（T-014）：持股對照名單、集中度、避險訊號 -->
+    <details style="margin-top:10px;padding-top:8px;border-top:1px solid var(--line)">
+      <summary style="font-size:12px;font-weight:700;cursor:pointer">💼 我的持股對照</summary>
+      <textarea id="pf-input" rows="4" placeholder="每行：代碼 股數 每股成本&#10;2330 1000 580&#10;2454 500 1200" style="width:100%;box-sizing:border-box;margin-top:6px;font-size:13px;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg)"></textarea>
+      <button onclick="pfSave()" style="margin:6px 0;min-height:44px;padding:0 14px;border-radius:6px;border:1px solid var(--accent);background:transparent;color:var(--fg);font-size:12px;cursor:pointer">儲存並對照</button>
+      <div id="pf-box"></div>
+    </details>
   </details>
   <!-- v114：主流程＝選方向就出結果，不必碰代碼。自訂清單降級為進階選項（預設收合） -->
   <div style="display:flex;gap:10px;margin-bottom:12px">

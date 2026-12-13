@@ -450,6 +450,24 @@ function logicTests() {
     ok('月度名單：電腦版自動讀資料庫名單、失敗講原因；手機照舊用匯入檔', /ML_LOCAL = \/\^\(localhost\|127\\\.0\\\.0\\\.1\)\$\/\.test\(location\.hostname\)/.test(sc)
       && /fetch\('\/local\/monthly'/.test(sc) && /讀不到電腦版名單/.test(sc) && /if \(!mlValid\(x\)\) throw/.test(sc) && /電腦版回應不是 JSON/.test(sc) && /if \(j === undefined\) try \{ j = JSON\.parse\(localStorage\.getItem\(ML_KEY\)/.test(sc));
   }
+  {   // v232 投組檢視（T-014）：持股對照名單、成本占比、等效檔數、避險訊號；壞行要講、代碼跳脫
+    const sc = fs.readFileSync(path.join(ROOT, 'scan.js'), 'utf8'), ix = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    const esc = x => String(x).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+    const PF = new Function('escI', 'twName', sc.slice(sc.indexOf('function pfParse('), sc.indexOf('function pfRender(')) + 'return { pfParse, pfHTML };')(esc, c => ({ 2330: '台積電', 2454: '聯發科' })[c] || '');
+    const p = PF.pfParse('2330 1000 500\n2330 1000 600\n2454,500,1200\n2317\nabc 1 2\n1101 -5 30\n\n');
+    ok('投組檢視：解析持股（分批買合併成加權成本、逗號分隔、只填代碼、壞行列出）', p.list.length === 3 && p.list[0].shares === 2000 && p.list[0].px === 550 && p.list[1].code === '2454' && p.list[1].shares === 500
+      && p.list[2].code === '2317' && p.list[2].shares === null && p.bad.length === 2 && /abc/.test(p.bad[0]) && /1101/.test(p.bad[1]), JSON.stringify(p));
+    const j = { use: '2026-12', sig: '2026-11', long: [{ code: '2330' }, { code: '9999' }], short: [{ code: '2454' }], hedge: { on: true, items: [true, true, false] } };
+    const T0 = Date.UTC(2026, 11, 13), h = PF.pfHTML('2330 1000 600\n2454 1000 400\n2317 1000 200', j, T0);
+    // 成本 600000／400000／200000 → 50%／33.3%／16.7%；等效檔數 1/(0.25+0.111+0.0278)=2.57
+    ok('投組檢視：成本占比、最大一檔與前三檔、等效檔數、名單狀態、避險偏空帶金額', /成本合計 1,200,000 元/.test(h) && /最大一檔 50\.0%/.test(h) && /前三檔 100\.0%/.test(h) && /等效檔數 2\.6/.test(h)
+      && /做多名單第 1/.test(h) && /放空名單第 1/.test(h) && /不在名單/.test(h) && /做多名單 1 檔、放空名單 1 檔、不在名單 1 檔/.test(h) && /避險訊號偏空/.test(h) && /約 1,200,000 元/.test(h)
+      && /台積電/.test(h) && !/請先更新名單/.test(h), h.slice(0, 200));
+    const hOld = PF.pfHTML('2330', { ...j, hedge: { on: false, items: [false, false, false] } }, Date.UTC(2027, 0, 5)), hNo = PF.pfHTML('2330 1000 600', null, T0), hEmpty = PF.pfHTML('', j, T0), hX = PF.pfHTML('<b>1 2', j, T0);
+    ok('投組檢視：過月提醒、避險正常、沒名單、沒持股、壞行跳脫、入口與存檔', /請先更新名單/.test(hOld) && /避險訊號正常/.test(hOld) && /1 檔沒填股數或成本/.test(hOld) && !/成本合計/.test(hOld)
+      && /還沒有月度名單/.test(hNo) && /成本合計 600,000 元/.test(hNo) && /還沒有持股/.test(hEmpty) && !/<b>1/.test(hX) && /&#60;b&#62;1 2/.test(hX)
+      && /id="pf-input"/.test(ix) && /onclick="pfSave\(\)"/.test(ix) && /id="pf-box"/.test(ix) && /const PF_KEY = 'sr_portfolio'/.test(sc) && /box\.innerHTML = mlHTML\(j\);\n  pfRender\(j\);/.test(sc), hOld.slice(0, 200));
+  }
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
   ok('SW 只刪本 App 的舊快取（同網域其他 PWA 的快取不可刪）', /keys\.filter\(k => k\.startsWith\('stock-radar-v'\) && k !== CACHE\)/.test(sw));
   {   // 新增前端檔時最容易漏：頁面載得到、離線就壞（v168 intel.js 起加此檢查）
